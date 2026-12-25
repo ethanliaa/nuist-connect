@@ -1,0 +1,30 @@
+{
+ "name": "nuist-connect",
+ "version": "0.3.1",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "dev": "vite",
+  "build": "vite build --target chrome66,safari12 && node offline.mjs",
+  "preview": "vite preview",
+  "test": "node --test tests/*.test.js",
+  "android": "powershell -NoProfile -ExecutionPolicy Bypass -File android/build.ps1"
+ },
+ "dependencies": {
+  "fflate": "0.8.4",
+  "ical.js": "2.2.1",
+  "idb-keyval": "6.3.0",
+  "jsqr": "1.4.0",
+  "lucide-react": "1.96.0",
+  "react": "19.3.1",
+  "react-dom": "19.3.1",
+  "read-excel-file": "6.0.3"
+ },
+ "devDependencies": {
+  "prettier": "3.10.3",
+  "vite": "8.4.6"
+ },
+ "license": "MIT",
+ "description": "信大通 · 南京信息工程大学非官方校园生活工具",
+ "repository": "github:ethanliaa/nuist-connect"
+}
