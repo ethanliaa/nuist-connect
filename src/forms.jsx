@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   FileUp,
   Download,
@@ -26,6 +26,7 @@ import {
 } from "./campus";
 import { CalendarSync } from "./online";
 import { readCourses } from "./imports";
+import { parseEduCourses, hasEduBridge } from "./edu";
 import { statuses, parseNotice } from "./adapters";
 import { permission } from "./reminders";
 function record(entries) {
@@ -211,6 +212,81 @@ export function Importer({ ctx }) {
   let [list, set] = useState([]),
     [message, msg] = useState(""),
     [busy, toggle] = useState(false);
+  const eduReady = hasEduBridge();
+  let poll = useRef(null);
+  const live = useRef({ courses: ctx.data.courses, term: ctx.term });
+  live.current = { courses: ctx.data.courses, term: ctx.term };
+
+  function stopPoll() {
+    if (poll.current) clearInterval(poll.current);
+    poll.current = null;
+  }
+  function applyEduResult(raw) {
+    stopPoll();
+    toggle(false);
+    try {
+      const payload = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!payload || payload.error) throw Error(payload?.error || "教务返回为空");
+      const startDate = monday(payload.termStart || live.current.term || dateKey(new Date()));
+      const parsed = parseEduCourses(payload.courses, payload.slots, startDate);
+      if (!parsed.length) {
+        msg("未识别到课程，请确认已登录且该学期课表已发布。");
+        return;
+      }
+      const added = mergeCourses(live.current.courses, parsed);
+      set(added);
+      msg(
+        (added.length
+          ? "待导入 " + added.length + " 条 · 已排除重复课次"
+          : "这些课程已存在") + " · 第 1 周从 " + startDate + " 开始",
+      );
+    } catch (e) {
+      msg("教务数据解析失败 · " + e.message);
+    }
+  }
+  useEffect(() => {
+    window.__onEduResult = (raw) => applyEduResult(raw);
+    window.__onEduError = (err) => {
+      stopPoll();
+      toggle(false);
+      msg(String(err || "教务导入未完成"));
+    };
+    return () => {
+      stopPoll();
+      if (window.__onEduResult) window.__onEduResult = null;
+      if (window.__onEduError) window.__onEduError = null;
+    };
+  }, []);
+  function startEdu() {
+    if (!eduReady) return;
+    stopPoll();
+    toggle(true);
+    set([]);
+    msg("已打开教务窗口：请登录并在页面内打开课表，再点底部「一键导入」");
+    try {
+      window.Connect.eduStart();
+    } catch (e) {
+      toggle(false);
+      msg("无法打开教务窗口 · " + e.message);
+      return;
+    }
+    poll.current = setInterval(() => {
+      let raw = "", err = "";
+      try {
+        raw = window.Connect.eduResult?.() || "";
+        err = window.Connect.eduError?.() || "";
+      } catch {
+        raw = "";
+      }
+      if (err) {
+        stopPoll();
+        toggle(false);
+        msg(err);
+        return;
+      }
+      if (raw) applyEduResult(raw);
+    }, 1500);
+  }
   async function read(e) {
     let file = e.target.files[0];
     if (!file) return;
@@ -255,7 +331,13 @@ export function Importer({ ctx }) {
         <Download />
         下载 Excel 模板
       </a>
-      <label className="primary">
+      {eduReady && (
+        <button className="primary" onClick={startEdu} disabled={busy}>
+          <FileUp />
+          教务系统一键导入
+        </button>
+      )}
+      <label className="soft">
         <FileUp />
         选择 Excel 或 ICS
         <input
@@ -267,6 +349,19 @@ export function Importer({ ctx }) {
         />
       </label>
       {message && <p role="status">{message}</p>}
+      {busy && eduReady && (
+        <button
+          className="soft"
+          onClick={() => {
+            stopPoll();
+            toggle(false);
+            window.Connect.eduClose?.();
+            msg("已取消教务导入");
+          }}
+        >
+          取消教务导入
+        </button>
+      )}
       {list.length > 0 && (
         <>
           <div className="preview">
